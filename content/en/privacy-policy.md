@@ -11,3 +11,5 @@ title: Privacy Policy
 > [!NOTE]
 >
 > In the event of any discrepancy between the English version and a translated version, the English version shall take precedence and prevail.
+
+Hugo diff workflow test.
