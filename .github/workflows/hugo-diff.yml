@@ -1,0 +1,155 @@
+# Not a job of ci.yml: its "ci" gate fails on a skipped job, and these jobs are
+# skipped on every pull request that does not update Hugo.
+name: Hugo diff
+
+on:
+  pull_request:
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: startsWith(github.head_ref, 'renovate/hugo-')
+
+    strategy:
+      matrix:
+        side:
+          - base
+          - head
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: true
+
+      # Not pull_request.base.sha: it can be behind the base that the merge
+      # commit was made on, and the diff would then include other changes.
+      - name: Switch to base
+        if: matrix.side == 'base'
+        run: |
+          git checkout --detach HEAD^1
+          git submodule update --init
+
+      - name: Get Hugo version
+        id: hugo-version
+        run: |
+          version=$(yq '.jobs.check.steps[] | select(.with | has("hugo-version")) | .with.hugo-version' .github/workflows/ci.yml)
+          [[ -n $version ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Hugo
+        uses: peaceiris/actions-hugo@d1c81a15d4e6dca7086a17b9c2565cb70fd576bf # v3.3.0
+        with:
+          hugo-version: ${{ steps.hugo-version.outputs.version }}
+
+      - name: Build
+        run: |
+          scripts/build.sh
+          mkdir "$RUNNER_TEMP/artifact"
+          mv public "$RUNNER_TEMP/artifact/public"
+          echo "$VERSION" > "$RUNNER_TEMP/artifact/hugo-version"
+        env:
+          # Not HUGO_VERSION: Hugo reads HUGO_* variables as configuration.
+          VERSION: ${{ steps.hugo-version.outputs.version }}
+
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.side }}
+          path: ${{ runner.temp }}/artifact/
+          include-hidden-files: true
+          retention-days: 1
+
+  comment:
+    needs: build
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 30
+
+    steps:
+      - name: Download base
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: base
+          path: base
+
+      - name: Download head
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: head
+          path: head
+
+      - name: Generate token
+        id: generate-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      - name: Comment the diff
+        run: |
+          marker="<!-- hugo-diff -->"
+          # A comment holds at most 65536 characters.
+          limit=60000
+          status=0
+          diff --recursive --unified --new-file base/public head/public > "$RUNNER_TEMP/output.diff" || status=$?
+          ((status <= 1))
+
+          echo "::group::Diff"
+          cat "$RUNNER_TEMP/output.diff"
+          echo "::endgroup::"
+
+          {
+            echo "$marker"
+            echo "### Hugo output diff"
+            echo
+            echo "Hugo \`$(< base/hugo-version)\` → \`$(< head/hugo-version)\`"
+            echo
+            if ((status == 0)); then
+              echo "No changes in \`public/\`."
+            else
+              echo "<details>"
+              echo "<summary>Diff</summary>"
+              echo
+              echo '~~~~diff'
+              head --bytes="$limit" "$RUNNER_TEMP/output.diff"
+              echo
+              echo '~~~~'
+              echo
+              echo "</details>"
+              if (($(wc -c < "$RUNNER_TEMP/output.diff") > limit)); then
+                echo
+                echo "The diff is truncated. The log of [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) has all of it."
+              fi
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+
+          # Not "gh pr comment --edit-last": Renovate comments as the same bot,
+          # and its comment would be overwritten.
+          comment=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
+            --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | tail --lines=1)
+          if [[ -n $comment ]]; then
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$comment" --field "body=@$RUNNER_TEMP/comment.md" > /dev/null
+          else
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
+          fi
+        env:
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
