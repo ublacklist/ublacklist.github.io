@@ -82,6 +82,9 @@ jobs:
 
     timeout-minutes: 30
 
+    permissions:
+      pull-requests: write
+
     steps:
       - name: Download base
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -94,14 +97,6 @@ jobs:
         with:
           name: head
           path: head
-
-      - name: Generate token
-        id: generate-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.BOT_CLIENT_ID }}
-          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
-          permission-pull-requests: write
 
       - name: Comment the diff
         run: |
@@ -141,8 +136,8 @@ jobs:
             fi
           } > "$RUNNER_TEMP/comment.md"
 
-          # Not "gh pr comment --edit-last": Renovate comments as the same bot,
-          # and its comment would be overwritten.
+          # Not "gh pr comment --edit-last": it would overwrite the comment of
+          # any other workflow that comments with GITHUB_TOKEN.
           comment=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments?per_page=100" \
             --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | tail --lines=1)
           if [[ -n $comment ]]; then
@@ -151,5 +146,5 @@ jobs:
             gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/comment.md"
           fi
         env:
-          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
