@@ -17,6 +17,10 @@ concurrency:
 
 jobs:
   build:
+    environment:
+      name: crowdin
+      deployment: false
+
     runs-on: ubuntu-latest
 
     timeout-minutes: 30
