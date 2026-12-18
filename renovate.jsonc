@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>ublacklist/.github:renovate-config"],
+  "extends": ["github>ublacklist/.github:renovate-config.jsonc"],
   "enabledManagers": ["github-actions", "git-submodules", "custom.regex"],
   "customManagers": [
     {
@@ -8,31 +8,33 @@
       "managerFilePatterns": ["/^\\.github/workflows/.+\\.ya?ml$/"],
       "matchStrings": ["pipx run check-jsonschema==(?<currentValue>[^ ]+)"],
       "depNameTemplate": "check-jsonschema",
-      "datasourceTemplate": "pypi"
-    }
+      "datasourceTemplate": "pypi",
+    },
   ],
   "packageRules": [
+    // hugo-version takes exact SemVer; avoid semver-coerced, which misreads
+    // ranges like "<1" as versions
     {
-      "description": "hugo-version takes exact SemVer; avoid semver-coerced, which misreads ranges like \"<1\" as versions",
       "matchDepNames": ["hugo"],
       "matchManagers": ["github-actions"],
-      "versioning": "semver"
+      "versioning": "semver",
     },
+    // Look up Hextra on GitHub so minimumReleaseAge can apply
     {
-      "description": "Look up Hextra on GitHub so minimumReleaseAge can apply",
       "matchDepNames": ["themes/hextra"],
       "overrideDatasource": "github-tags",
       "overridePackageName": "imfing/hextra",
-      "minimumReleaseAge": "3 days"
+      "minimumReleaseAge": "3 days",
     },
+    // Treat minor updates of Hugo and Hextra like majors: separate PRs, no
+    // automerge
     {
-      "description": "Treat minor updates of Hugo and Hextra like majors: separate PRs, no automerge",
       "matchDepNames": ["hugo", "themes/hextra"],
       "matchCurrentVersion": "<1",
       "matchUpdateTypes": ["minor"],
       "groupName": null,
       "schedule": null,
-      "automerge": false
-    }
-  ]
+      "automerge": false,
+    },
+  ],
 }
