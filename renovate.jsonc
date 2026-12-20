@@ -26,15 +26,12 @@
       "overridePackageName": "imfing/hextra",
       "minimumReleaseAge": "3 days",
     },
-    // Treat minor updates of Hugo and Hextra like majors: separate PRs, no
-    // automerge
+    // A minor update of Hugo or Hextra can break like a major
     {
       "matchDepNames": ["hugo", "themes/hextra"],
       "matchCurrentVersion": "<1",
       "matchUpdateTypes": ["minor"],
       "groupName": null,
-      "schedule": null,
-      "automerge": false,
     },
   ],
 }
