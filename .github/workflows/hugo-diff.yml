@@ -107,7 +107,10 @@ jobs:
           # A comment holds at most 65536 characters.
           limit=60000
           status=0
-          diff --recursive --unified --new-file base/public head/public > "$RUNNER_TEMP/output.diff" || status=$?
+          # The generator tag has the version of Hugo, so it differs on every update.
+          diff --recursive --unified --new-file \
+            --ignore-matching-lines='<meta name="generator" content="Hugo ' \
+            base/public head/public > "$RUNNER_TEMP/output.diff" || status=$?
           ((status <= 1))
 
           echo "::group::Diff"
