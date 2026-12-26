@@ -63,6 +63,9 @@ jobs:
           mkdir "$RUNNER_TEMP/artifact"
           mv public "$RUNNER_TEMP/artifact/public"
           echo "$VERSION" > "$RUNNER_TEMP/artifact/hugo-version"
+          # Hugo logs a deprecation only at the info level for the first three
+          # minor releases.
+          hugo --logLevel info --renderToMemory 2>&1 | sed --quiet '/^[A-Z]* *deprecated: /p' > "$RUNNER_TEMP/artifact/deprecations"
         env:
           # Not HUGO_VERSION: Hugo reads HUGO_* variables as configuration.
           VERSION: ${{ steps.hugo-version.outputs.version }}
@@ -104,7 +107,10 @@ jobs:
           # A comment holds at most 65536 characters.
           limit=60000
           status=0
-          diff --recursive --unified --new-file base/public head/public > "$RUNNER_TEMP/output.diff" || status=$?
+          # The generator tag has the version of Hugo, so it differs on every update.
+          diff --recursive --unified --new-file \
+            --ignore-matching-lines='<meta name="generator" content="Hugo ' \
+            base/public head/public > "$RUNNER_TEMP/output.diff" || status=$?
           ((status <= 1))
 
           echo "::group::Diff"
@@ -133,6 +139,16 @@ jobs:
                 echo
                 echo "The diff is truncated. The log of [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) has all of it."
               fi
+            fi
+            echo
+            echo "### Hugo deprecations"
+            echo
+            if [[ -s head/deprecations ]]; then
+              echo '~~~~'
+              cat head/deprecations
+              echo '~~~~'
+            else
+              echo "No deprecations."
             fi
           } > "$RUNNER_TEMP/comment.md"
 
