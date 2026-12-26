@@ -12,7 +12,7 @@ module:
           target: data
 
 uglyURLs: true
-disableDefaultLanguageRedirect: true
+disableDefaultSiteRedirect: true
 disableKinds: [taxonomy, term, rss]
 
 defaultContentLanguage: en
